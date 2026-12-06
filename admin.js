@@ -2,7 +2,7 @@
 // when the Admin tab opens or on a phone signed in as admin, so customers' phones never
 // download or run it. Same global scope as index.html: its functions and variables are
 // shared both ways. index.html calls into this file only after adminReady().
-var ADMIN_JS_VERSION = 'v304';
+var ADMIN_JS_VERSION = 'v305';
 
 // Phone photos are 3–6 MB. Shrink to at most 1600px and re-encode as JPEG in the browser
 // before uploading, so Cloudinary never stores a full-size original. Resolves to the
@@ -1315,6 +1315,7 @@ function applyAdminData(data){
       buildOrders();
     }
     if(Array.isArray(data.liaCustomers)) LIA_CUSTOMERS = data.liaCustomers;   // v279 (gs108)
+    if(Array.isArray(data.addrReview)){ ADDR_REVIEW = data.addrReview; buildAddrReview(); }   // v305 (gs169)
     if(data.snoozes && typeof data.snoozes === 'object'){   // v284 (gs120)
       SERVER_SNOOZES = data.snoozes;
       if(snoozeOnServer()) moveLocalSnoozes();
@@ -1360,6 +1361,7 @@ function applyAdminData(data){
           n:     c.n,
           i:     c.i || (c.n||'??').split(' ').map(function(w){return w[0]||'';}).join('').substring(0,2).toUpperCase(),
           email: c.email,
+          past:  Array.isArray(c.past) ? c.past : [],   // v305 (gs169): earlier addresses, newest first
           phone: c.phone || '',
           addr:  c.addr  || '',
           ltv:   c.ltv   || 0,
@@ -2260,6 +2262,7 @@ function buildOrders(){
   buildWkMenu();   // Cook & pack follows the orders
   buildOrderTally();   // v280: the same counts at the top of Orders
   var el=$('ordl'); if(!el) return;
+  buildAddrReview();   // v305 (gs169)
 
   // Invoices sent so far (S-007). Only Sheet orders carry the flag (gs74+).
   var tally = $('ord-invoice-tally');
@@ -2435,6 +2438,7 @@ function buildOrders(){
         +(o.key && BACKEND_GS >= 159 && !isDone
           ? ' <button class="ord-addr" onclick="changeAddr('+oi+')" style="margin-left:4px;padding:1px 7px;border-radius:6px;border:1px solid var(--bd);background:#fff;color:var(--f);font-size:10px;font-weight:700;cursor:pointer">Change</button>'
           : '')
+      +(o.wasAddr ? '<br><span class="ord-was" style="font-size:11px;color:#b45309;font-weight:700">🏠 New address. Used to be: '+esc(o.wasAddr)+'</span>' : '')   // v305 (gs169)
       +'</span>'
       +'<span class="otl">'+totalStr+'</span>'
       +'</div>'
@@ -2553,7 +2557,7 @@ function liaPeople(){
   (typeof CUSTS !== 'undefined' ? CUSTS : []).forEach(function(c){
     var em = (c.email || '').toLowerCase();
     if(!c.n || !em || em.indexOf('@') < 0 || seen[em]) return;
-    seen[em] = 1; out.push({ name: c.n, email: c.email, ownEmail: true, phone: c.phone || '', address: c.addr || '', pay: 'venmo', note: '' });
+    seen[em] = 1; out.push({ name: c.n, email: c.email, ownEmail: true, phone: c.phone || '', address: c.addr || '', past: c.past || [], pay: 'venmo', note: '' });
   });
   return out.sort(function(a, b){ return a.name.localeCompare(b.name); });
 }
@@ -2631,7 +2635,8 @@ function renderLiaOrder(){
         }).join('')
       + '<div style="font-size:12px;color:var(--t3)">No email? Their confirmation and invoice come to your inbox.</div></div>';
   } else if(c){
-    h += '<div class="ccrd" style="font-size:13px;line-height:1.6"><div style="display:flex;justify-content:space-between"><b style="font-size:15px">' + esc(c.name) + '</b><a href="javascript:void(0)" onclick="liaClear()" style="font-size:13px">Change</a></div>📍 ' + esc(c.address || 'No address on file') + (c.phone ? '<br>📞 ' + esc(c.phone) : '')
+    h += '<div class="ccrd" style="font-size:13px;line-height:1.6"><div style="display:flex;justify-content:space-between"><b style="font-size:15px">' + esc(c.name) + '</b><a href="javascript:void(0)" onclick="liaClear()" style="font-size:13px">Change</a></div>📍 ' + esc(LO.addr || c.address || 'No address on file')
+      + liaAddrChoices(c) + (c.phone ? '<br>📞 ' + esc(c.phone) : '')
       + '<br>' + (c.ownEmail ? '✉️ ' + esc(c.email) : '<span style="color:var(--t3)">No email: their confirmation and invoice come to your inbox.</span>') + '</div>';
   }
   if(c){
@@ -2659,8 +2664,18 @@ function renderLiaOrder(){
   }
   el.innerHTML = h + '</div>';
 }
+// v305 (gs169): their earlier addresses, one tap to deliver there instead (this order only).
+function liaAddrChoices(c){
+  var list = [];
+  if(LO.addr && c.address) list.push(c.address);
+  (c.past || []).forEach(function(a){ if(a !== LO.addr && list.indexOf(a) < 0) list.push(a); });
+  if(!list.length) return '';
+  return '<div style="margin:4px 0 2px;font-size:12px;color:var(--t3)">' + (LO.addr ? 'Changed for this order. Other addresses:' : 'Earlier addresses:') + '</div>'
+    + list.map(function(a){ return '<button class="lia-past" onclick="liaUseAddr(this.dataset.a)" data-a="' + esc(a) + '" style="display:block;width:100%;text-align:left;padding:7px 10px;margin:0 0 5px;border:1.5px dashed var(--bd);border-radius:9px;background:#fff;cursor:pointer;font-size:13px">📍 ' + esc(a) + (a === c.address ? ' <span style="color:var(--t3)">(on file)</span>' : '') + '</button>'; }).join('');
+}
+function liaUseAddr(a){ var c = liaChosen(); LO.addr = (c && a === c.address) ? '' : a; renderLiaOrder(); }
 function liaPick(v){
-  LO.ci = +v; LO.qty = {}; LO.isNew = false;
+  LO.ci = +v; LO.qty = {}; LO.isNew = false; LO.addr = '';
   var c = LO.people[LO.ci];
   if(c){ LO.pay = c.pay || 'venmo'; LO.note = c.note || ''; }
   renderLiaOrder();
@@ -2671,6 +2686,7 @@ function placeLiaOrder(btn){
   var c = liaChosen(), lines = liaOrderLines();
   if(!c || !lines.length){ toast('Add at least one dish'); return; }
   if(!c.name){ toast('Type their name'); return; }
+  if(!c.isNew && LO.addr) c = Object.assign({}, c, { address: LO.addr });   // v305: an earlier address, this order only
   if(!c.address || c.address.length < 5){ toast('No address for ' + c.name + '. Type it in first.'); return; }
   var food = lines.reduce(function(s, l){ return s + l.qty * l.price; }, 0);
   if(!confirm('Place this order for ' + c.name + '?\n\n' + lines.map(function(l){ return l.qty + ' × ' + l.name + ' (' + l.size + ')'; }).join('\n')
@@ -2739,6 +2755,17 @@ function changeAddr(idx){
     + '<div id="addr-msg" style="font-size:12px;color:#b45309;min-height:0;margin-bottom:6px"></div>'
     + '<div style="display:flex;gap:8px"><button id="addr-cancel" style="flex:1;padding:10px;border-radius:8px;border:1.5px solid var(--bd);background:#fff;font-weight:700;cursor:pointer">Cancel</button>'
     + '<button id="addr-save" style="flex:1;padding:10px;border-radius:8px;border:none;background:var(--f);color:#fff;font-weight:700;cursor:pointer">Save</button></div></div>';
+  // v305 (gs169): their address on file and earlier ones, one tap to fill in.
+  var cust = (typeof CUSTS !== 'undefined' ? CUSTS : []).filter(function(c){ return (c.email || '').toLowerCase() === (o.email || '').toLowerCase(); })[0];
+  var cur = (o.addr || o.address || '').trim(), picks = [];
+  if(cust){ [cust.addr].concat(cust.past || []).forEach(function(a){ a = (a || '').trim(); if(a && a !== cur && picks.indexOf(a) < 0) picks.push(a); }); }
+  if(picks.length){
+    var box = document.createElement('div'); box.id = 'addr-past';
+    box.innerHTML = '<div style="font-size:12px;color:var(--t3);margin:8px 0 4px">Tap an address they&rsquo;ve used:</div>'
+      + picks.map(function(a){ return '<button class="addr-pick" data-a="' + esc(a) + '" style="display:block;width:100%;text-align:left;padding:7px 10px;margin:0 0 5px;border:1.5px dashed var(--bd);border-radius:8px;background:#fff;cursor:pointer;font-size:13px">📍 ' + esc(a) + (cust && a === cust.addr ? ' <span style="color:var(--t3)">(on file)</span>' : '') + '</button>'; }).join('');
+    $('addr-new').insertAdjacentElement('afterend', box);
+    box.querySelectorAll('.addr-pick').forEach(function(b){ b.onclick = function(){ $('addr-new').value = b.dataset.a; }; });
+  }
   var inp = $('addr-new'); inp.value = o.addr || o.address || ''; inp.focus(); inp.select();
   $('addr-cancel').onclick = function(){ ov.remove(); };
   $('addr-save').onclick = function(){ saveAddr(o); };
@@ -2765,6 +2792,39 @@ function saveAddr(o){
       }
     })
     .catch(function(e){ btn.disabled = false; btn.textContent = 'Save'; var m = $('addr-msg'); if(m) m.textContent = 'Could not save: ' + e.message; });
+}
+// v305 (gs169): one time, the customers whose latest order went to another house than the one in
+// the Customers tab. Lia picks: use the new one (the old one is still kept) or keep what's on file.
+var ADDR_REVIEW = [];
+function buildAddrReview(){
+  var list = $('ordl'); if(!list) return;
+  var box = $('addr-review');
+  if(!ADDR_REVIEW.length){ if(box) box.remove(); return; }
+  if(!box){ box = document.createElement('div'); box.id = 'addr-review'; box.className = 'ccrd'; box.style.cssText = 'background:#fffbeb;font-size:13px;line-height:1.5'; list.parentNode.insertBefore(box, list); }
+  box.innerHTML = '<b>📍 Check ' + ADDR_REVIEW.length + ' customer address' + (ADDR_REVIEW.length === 1 ? '' : 'es') + '</b>'
+    + '<div style="color:var(--t3);margin-bottom:6px">Their last order went somewhere other than the address on file. Old addresses are always kept.</div>'
+    + ADDR_REVIEW.map(function(r, i){
+        return '<div class="addr-rev" style="border-top:1px solid #f0e6c8;padding:8px 0"><b>' + esc(r.n) + '</b>'
+          + '<div>On file: ' + esc(r.onFile) + '</div><div>Last order (' + esc(r.when) + '): ' + esc(r.latest) + '</div>'
+          + '<div style="display:flex;gap:8px;margin-top:6px"><button class="addr-use" onclick="addrPick(this,' + i + ',\'new\')" style="flex:1;padding:8px;border-radius:8px;border:none;background:var(--f);color:#fff;font-weight:700;cursor:pointer">Use new</button>'
+          + '<button class="addr-keep" onclick="addrPick(this,' + i + ',\'keep\')" style="flex:1;padding:8px;border-radius:8px;border:1.5px solid var(--bd);background:#fff;font-weight:700;cursor:pointer">Keep on file</button></div></div>';
+      }).join('');
+}
+function addrPick(btn, i, use){
+  var r = ADDR_REVIEW[i]; if(!r) return;
+  btn.disabled = true; btn.textContent = 'Saving…';
+  fetch(APPS_SCRIPT_URL, { method:'POST', headers:{'Content-Type':'text/plain'},
+    body: JSON.stringify({ type:'plan_route', action:'addr_pick', email:r.email, use:use }) })
+    .then(function(x){ return x.json(); })
+    .then(function(d){
+      if(!d || !d.success) throw new Error((d && d.error) || 'not saved');
+      ADDR_REVIEW = d.review || [];
+      if(use === 'new') (CUSTS || []).forEach(function(c){ if((c.email || '').toLowerCase() === r.email.toLowerCase()){ c.past = [c.addr].concat(c.past || []); c.addr = r.latest; } });
+      try{ sessionStorage.removeItem('admin_data_time'); }catch(e){}
+      buildAddrReview();
+      toast(use === 'new' ? '📍 ' + r.n + ': now ' + r.latest : '📍 ' + r.n + ': kept ' + r.onFile);
+    })
+    .catch(function(e){ btn.disabled = false; btn.textContent = use === 'new' ? 'Use new' : 'Keep on file'; toast('Could not save: ' + e.message); });
 }
 function rememberAddr(key, addr, note){
   function upd(c){ if(c && c.key === key){ c.addr = addr; if(note != null){ c.note = note; c.notes = note; } } }
@@ -3086,6 +3146,7 @@ function buildRoutePlanner(){
     var done = !!d.done[s.key];
     h += '<div class="rt-stop" id="rt-stop-' + i + '"><div class="rt-num ' + (done ? 'done' : !s.found ? 'off' : '') + '">' + (done ? '✓' : i + 1) + '</div>'
       +  '<div class="rt-inf"><strong>' + esc(s.n) + (s.gift ? ' 🎁' : '') + '</strong><span>' + esc(s.a) + '</span>'
+      +  (s.wasAddr ? '<span class="rt-was" style="color:#b45309;font-weight:700">🏠 New address (used to be ' + esc(s.wasAddr) + ')</span>' : '')   // v305 (gs169)
       +  '<span>' + esc(s.it || '') + ' · ' + (s.pay === 'cash' ? 'Cash ' : 'Venmo ') + rtMoney(s.total)
       +  (rtPaid(s) ? ' · <b class="rt-paid" style="color:#15803d">✅ Paid</b>' : ' · <b class="rt-paid" style="color:#b45309">' + (s.pay === 'cash' ? 'collect cash' : 'not paid yet') + '</b>') + '</span>'
       +  (rtPhone(s.phone) ? '<span><a class="rt-tel" href="tel:' + rtPhone(s.phone) + '" style="color:var(--f);font-weight:700;text-decoration:none">📞 ' + esc(s.phone) + '</a></span>' : '')
