@@ -2,7 +2,7 @@
 // when the Admin tab opens or on a phone signed in as admin, so customers' phones never
 // download or run it. Same global scope as index.html: its functions and variables are
 // shared both ways. index.html calls into this file only after adminReady().
-var ADMIN_JS_VERSION = 'v307';
+var ADMIN_JS_VERSION = 'v308';
 
 // Phone photos are 3–6 MB. Shrink to at most 1600px and re-encode as JPEG in the browser
 // before uploading, so Cloudinary never stores a full-size original. Resolves to the
@@ -1871,7 +1871,7 @@ function loadWeekDetail(tabName, containerId){
       }
       el.innerHTML = d.orders.map(function(o){
         var itemStr = (o.items||[]).map(function(it){
-          return it.name+(it.size?' ('+it.size+')':'')+(it.qty>1?' x'+it.qty:'')+' $'+(parseFloat(it.price||0)*(parseInt(it.qty)||1)).toFixed(0);
+          return it.name+(it.size?' ('+it.size+')':'')+(it.qty>1?' x'+it.qty:'')+' '+itemMoney(parseFloat(it.price||0)*(parseInt(it.qty)||1));
         }).join(' · ');
         return '<div style="display:flex;justify-content:space-between;align-items:flex-start;padding:4px 0;border-top:1px solid #f0f0f0;font-size:11px">'
           +'<div><span style="font-weight:600">'+(o.name||'')+'</span>'
@@ -1885,6 +1885,9 @@ function loadWeekDetail(tabName, containerId){
       }).join('');
     });
 }
+
+// v308: a free pint is a line of its own with a price below zero (gs172): "-$8", not "$-8".
+function itemMoney(v){ return (v < 0 ? '-$' : '$') + Math.abs(v).toFixed(0); }
 
 function toggleMonthCustomers(id){
   var el = $(id);
@@ -2086,7 +2089,7 @@ function buildMonthly(){
         if(hasDetail){
           html+=w._orders.map(function(o){
             var itemStr = (o.items||[]).map(function(it){
-              return it.name+(it.size?' ('+it.size+')':'')+(it.qty>1?' x'+it.qty:'')+' $'+(parseFloat(it.price||0)*(parseInt(it.qty)||1)).toFixed(0);
+              return it.name+(it.size?' ('+it.size+')':'')+(it.qty>1?' x'+it.qty:'')+' '+itemMoney(parseFloat(it.price||0)*(parseInt(it.qty)||1));
             }).join(' · ');
             return '<div style="display:flex;justify-content:space-between;align-items:flex-start;padding:4px 0;border-top:1px solid #f0f0f0;font-size:11px">'
               +'<div><span style="font-weight:600">'+(o.name||'')+'</span>'
