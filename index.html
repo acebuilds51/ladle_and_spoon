@@ -3134,7 +3134,7 @@ function submitOrder(){
   const pay    = ($('ord-pay')  ||{value:'venmo'}).value;
   const notes  = ($('ord-notes')||{value:''}).value;
   // Only a hint: the server decides new vs returning from the order history.
-  const isNew  = noOrderYetOnThisDevice();   // v309: was false for anyone with a saved profile
+  const isNew  = firstOrderOnThisDevice();
   const refCode = normRefCode(($('ord-ref-code')||{value:''}).value);
   // v308: came by the "Share my link" button in an email (see captureShareLink). Sent with a
   // first order; the server decides whether this is that customer's friend.
@@ -5529,7 +5529,7 @@ function showCart(){
   var _refIn = incomingReferral(), _refInp = $('ord-ref-code');
   // v309: also for someone who saved a profile first, or whose first send failed (noOrderYetOnThisDevice).
   if(_refIn && _refInp && !_refInp.value && noOrderYetOnThisDevice()) _refInp.value = _refIn;
-  var showRef = noOrderYetOnThisDevice() || !!kept['ord-ref-code'] || !!(_refInp && _refInp.value);
+  var showRef = firstOrderOnThisDevice() || !!kept['ord-ref-code'] || !!(_refInp && _refInp.value);
   if(refRow) refRow.style.display = showRef ? '' : 'none';
   if(refLink) refLink.style.display = showRef ? 'none' : '';
   // Pull real streak/credit status once, then re-render the fee with it
